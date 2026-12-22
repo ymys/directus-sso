@@ -32,6 +32,8 @@ This extension provides optimized OAuth callback and logout endpoints for Direct
 - **Keycloak Callback:** `GET /sso/mobile-callback`
 - **Google Callback:** `GET /sso/google-callback`
 - **Logout Proxy:** `POST /sso/mobile-logout`
+- **Refresh:** `POST /sso/refresh` with `{ "refresh_token": "…" }`. Exchanges a refresh token issued by this extension for a new pair: `{ "data": { "access_token", "refresh_token", "expires" } }` (`expires` in ms). Core's `/auth/refresh` does not know these tokens. 401 = sign in again; 503 = keep the session and retry.
+- **Revoke Sessions:** `POST /sso/revoke-sessions` with `{ "user_id": "…" }`, admins only. Signs a person out of every device: refresh tokens issued so far are refused, their Directus and Keycloak sessions end. An access token already issued works until it expires.
 
 ## ⚙️ Configuration
 
@@ -60,6 +62,12 @@ COOKIE_SAME_SITE=lax
 SESSION_COOKIE_NAME=directus_session_token
 REFRESH_TOKEN_COOKIE_NAME=directus_refresh_token
 DEFAULT_ROLE_ID=your-default-role-uuid
+
+# Token lifetimes in days (defaults: 7 and 30). SSO_REFRESH_TOKEN_DAYS is how long a person may
+# stay away before signing in again. Shorten SSO_ACCESS_TOKEN_DAYS only once every client renews
+# through /sso/refresh: the others are signed out when it runs out.
+SSO_ACCESS_TOKEN_DAYS=7
+SSO_REFRESH_TOKEN_DAYS=30
 
 # Apple Configuration
 # Supports single ID or comma-separated list for multi-app setups

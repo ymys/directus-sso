@@ -6,6 +6,7 @@ import dns from 'node:dns';
 import fs from 'node:fs';
 import net from 'node:net';
 import jwt from 'jsonwebtoken';
+import { registerSessionRoutes, tokenLifetimes } from './sessions.js';
 
 // Prevent Node.js 20/22 Happy Eyeballs 250ms timeout from aborting IPv4 handshakes
 // on cross-region Keycloak servers (e.g. GCP Singapore -> Hetzner Finland ~256ms RTT)
@@ -109,6 +110,7 @@ export default {
 		const SESSION_COOKIE_NAME = env.SESSION_COOKIE_NAME || 'directus_session_token';
 		const REFRESH_TOKEN_COOKIE_NAME = env.REFRESH_TOKEN_COOKIE_NAME || 'directus_refresh_token';
 		const DEFAULT_ROLE_ID = env.DEFAULT_ROLE_ID || null;
+		const TOKEN_LIFETIMES = tokenLifetimes(env);
 		const CORE_COOKIE_NAME = 'directus_session_token';
 
 		// Helper function to safely escape HTML characters
@@ -1074,8 +1076,8 @@ export default {
 
 				// Generate Directus session tokens
 				const payload = { id: user.id, role: user.role || DEFAULT_ROLE_ID, app_access: true, admin_access: false };
-				const sessionToken = jwt.sign(payload, env.SECRET, { expiresIn: '7d', issuer: 'directus' });
-				const refreshToken = jwt.sign({ id: user.id, type: 'refresh' }, env.SECRET, { expiresIn: '30d', issuer: 'directus' });
+				const sessionToken = jwt.sign(payload, env.SECRET, { expiresIn: TOKEN_LIFETIMES.access, issuer: 'directus' });
+				const refreshToken = jwt.sign({ id: user.id, type: 'refresh' }, env.SECRET, { expiresIn: TOKEN_LIFETIMES.refresh, issuer: 'directus' });
 
 				// Get the stored redirect info from cookie
 				let redirectUrlString = '';
@@ -1126,7 +1128,7 @@ export default {
 					const redirectParams = {
 						access_token: sessionToken,
 						refresh_token: refreshToken,
-						expires: String(3600 * 24 * 7),
+						expires: String(TOKEN_LIFETIMES.access),
 						user_id: user.id,
 						email: user.email || email || '',
 						keycloak_code: keycloakCode
@@ -1153,7 +1155,7 @@ export default {
 
 				redirectUrl.searchParams.set('access_token', sessionToken);
 				redirectUrl.searchParams.set('refresh_token', refreshToken);
-				redirectUrl.searchParams.set('expires', String(3600 * 24 * 7));
+				redirectUrl.searchParams.set('expires', String(TOKEN_LIFETIMES.access));
 				redirectUrl.searchParams.set('user_id', user.id);
 				redirectUrl.searchParams.set('email', user.email || email || '');
 				redirectUrl.searchParams.set('keycloak_code', keycloakCode);
@@ -1518,6 +1520,23 @@ export default {
 			} catch (error) {
 				res.status(500).json({ error: error.message });
 			}
+		});
+
+		// Renew a session, and sign a person out of every device (POST /refresh, POST /revoke-sessions)
+		registerSessionRoutes(router, {
+			env,
+			logger,
+			database,
+			defaultRoleId: DEFAULT_ROLE_ID,
+			endKeycloakSessions: async (user) => {
+				if (!isKeycloakAdminConfigured) return false;
+				const adminToken = await getKeycloakAdminToken();
+				if (!adminToken) return false;
+				const keycloakId = (user.provider === 'keycloak' && user.external_identifier)
+					? user.external_identifier
+					: await getKeycloakUserId(adminToken, user.external_identifier || user.email);
+				return keycloakId ? logoutKeycloakUser(adminToken, keycloakId) : false;
+			},
 		});
 
 		// Delete user account and clear all active sessions
