@@ -20,12 +20,13 @@ const nowSeconds = () => Math.floor(Date.now() / 1000);
 /** How long a session's tokens last, in seconds: SSO_ACCESS_TOKEN_DAYS (7) and SSO_REFRESH_TOKEN_DAYS (30). */
 export function tokenLifetimes(env) {
 	const days = (value, fallback) => {
+		if (value === undefined || value === null || value === '' || typeof value === 'boolean') return fallback;
 		const n = Number(value);
 		return Number.isFinite(n) && n > 0 ? n : fallback;
 	};
 	return {
-		access: Math.round(days(env.SSO_ACCESS_TOKEN_DAYS, 7) * DAY_SECONDS),
-		refresh: Math.round(days(env.SSO_REFRESH_TOKEN_DAYS, 30) * DAY_SECONDS),
+		access: Math.max(1, Math.round(days(env.SSO_ACCESS_TOKEN_DAYS, 7) * DAY_SECONDS)),
+		refresh: Math.max(1, Math.round(days(env.SSO_REFRESH_TOKEN_DAYS, 30) * DAY_SECONDS)),
 	};
 }
 
@@ -34,8 +35,7 @@ export function tokenLifetimes(env) {
  * Errors carry `code` rather than an `errors` list, which the global interceptor would
  * turn into an HTML page.
  */
-export function registerSessionRoutes(router, { env, logger, database, defaultRoleId, endKeycloakSessions }) {
-	const lifetimes = tokenLifetimes(env);
+export function registerSessionRoutes(router, { env, logger, database, defaultRoleId, lifetimes = tokenLifetimes(env), endKeycloakSessions }) {
 	let tableReady = null;
 
 	function ensureCutoffTable() {
@@ -142,7 +142,9 @@ export function registerSessionRoutes(router, { env, logger, database, defaultRo
 			if (!user) return res.status(404).json({ error: 'User not found', code: 'USER_NOT_FOUND' });
 
 			// First, so that nothing below can leave the tokens renewable.
-			const revokedAt = nowSeconds();
+			// Keep revoked_at monotonic in case another instance's clock is slightly ahead.
+			const existingCutoff = await database(CUTOFF_TABLE).select('revoked_at').where({ user_id: user.id }).first();
+			const revokedAt = Math.max(nowSeconds(), existingCutoff ? Number(existingCutoff.revoked_at) : 0);
 			await database(CUTOFF_TABLE)
 				.insert({ user_id: user.id, revoked_at: revokedAt, revoked_by: caller.user })
 				.onConflict('user_id')
@@ -160,6 +162,7 @@ export function registerSessionRoutes(router, { env, logger, database, defaultRo
 			}
 
 			logger.info(`[SSO] Sessions of ${user.id} revoked by ${caller.user} (core: ${sessionsCleared}, keycloak: ${keycloak})`);
+			res.setHeader('Cache-Control', 'no-store');
 			return res.json({
 				data: {
 					user_id: user.id,

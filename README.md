@@ -32,8 +32,8 @@ This extension provides optimized OAuth callback and logout endpoints for Direct
 - **Keycloak Callback:** `GET /sso/mobile-callback`
 - **Google Callback:** `GET /sso/google-callback`
 - **Logout Proxy:** `POST /sso/mobile-logout`
-- **Refresh:** `POST /sso/refresh` with `{ "refresh_token": "…" }`. Exchanges a refresh token issued by this extension for a new pair: `{ "data": { "access_token", "refresh_token", "expires" } }` (`expires` in ms). Core's `/auth/refresh` does not know these tokens. 401 = sign in again; 503 = keep the session and retry.
-- **Revoke Sessions:** `POST /sso/revoke-sessions` with `{ "user_id": "…" }`, admins only. Signs a person out of every device: refresh tokens issued so far are refused, their Directus and Keycloak sessions end. An access token already issued works until it expires.
+- **Refresh:** `POST /sso/refresh` with `{ "refresh_token": "…" }`. Exchanges a refresh token issued by this extension for a new pair: `{ "data": { "access_token", "refresh_token", "expires" } }` (`expires` in **milliseconds**, matching Directus core's `/auth/refresh`; note that login callbacks `/sso/keycloak-callback` and `/sso/apple-token` return `expires` in **seconds**). Core's `/auth/refresh` does not know these tokens. 401 = sign in again; 503 = keep the session and retry.
+- **Revoke Sessions:** `POST /sso/revoke-sessions` with `{ "user_id": "…" }`, admins only. Signs a person out of every device: refresh tokens issued so far are refused, their Directus and Keycloak sessions end. An access token already issued works until it expires. Note: `POST /sso/mobile-logout` does not revoke stateless refresh tokens issued by this extension; use `/sso/revoke-sessions` to revoke across all devices.
 
 ## ⚙️ Configuration
 

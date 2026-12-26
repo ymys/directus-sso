@@ -1528,13 +1528,18 @@ export default {
 			logger,
 			database,
 			defaultRoleId: DEFAULT_ROLE_ID,
+			lifetimes: TOKEN_LIFETIMES,
 			endKeycloakSessions: async (user) => {
 				if (!isKeycloakAdminConfigured) return false;
 				const adminToken = await getKeycloakAdminToken();
 				if (!adminToken) return false;
-				const keycloakId = (user.provider === 'keycloak' && user.external_identifier)
-					? user.external_identifier
-					: await getKeycloakUserId(adminToken, user.external_identifier || user.email);
+				let keycloakId = null;
+				if (user.external_identifier) {
+					keycloakId = await getKeycloakUserId(adminToken, user.external_identifier);
+				}
+				if (!keycloakId && user.email && user.email !== user.external_identifier) {
+					keycloakId = await getKeycloakUserId(adminToken, user.email);
+				}
 				return keycloakId ? logoutKeycloakUser(adminToken, keycloakId) : false;
 			},
 		});
@@ -1766,13 +1771,13 @@ export default {
 				}
 
 				const payload = { id: userId, role: user.role || DEFAULT_ROLE_ID, app_access: true, admin_access: false };
-				const sessionToken = jwt.sign(payload, env.SECRET, { expiresIn: '7d', issuer: 'directus' });
+				const sessionToken = jwt.sign(payload, env.SECRET, { expiresIn: TOKEN_LIFETIMES.access, issuer: 'directus' });
 				const refreshTokenPayload = { id: userId, type: 'refresh' };
-				const refreshToken = jwt.sign(refreshTokenPayload, env.SECRET, { expiresIn: '30d', issuer: 'directus' });
+				const refreshToken = jwt.sign(refreshTokenPayload, env.SECRET, { expiresIn: TOKEN_LIFETIMES.refresh, issuer: 'directus' });
 
 				res.json({
 					success: true,
-					data: { access_token: sessionToken, refresh_token: refreshToken, expires: 3600 * 24 * 7, user: user },
+					data: { access_token: sessionToken, refresh_token: refreshToken, expires: TOKEN_LIFETIMES.access, user: user },
 					user_id: userId,
 					email: email,
 					provider: 'apple'
@@ -1841,7 +1846,7 @@ export default {
 
 					// Generate a fresh session token for this user
 					const payload = { id: userId, app_access: true, admin_access: false };
-					finalToken = jwt.sign(payload, env.SECRET, { expiresIn: '7d', issuer: 'directus' });
+					finalToken = jwt.sign(payload, env.SECRET, { expiresIn: TOKEN_LIFETIMES.access, issuer: 'directus' });
 				} catch (err) {
 					if (isBrowserForError) {
 						res.setHeader('Content-Type', 'text/html');
@@ -1883,13 +1888,13 @@ export default {
 			// Set cookies and redirect
 			res.cookie(SESSION_COOKIE_NAME, finalToken, {
 				httpOnly: true, secure: COOKIE_SECURE, domain: COOKIE_DOMAIN,
-				sameSite: COOKIE_SAME_SITE, maxAge: 7 * 24 * 60 * 60 * 1000, path: '/',
+				sameSite: COOKIE_SAME_SITE, maxAge: TOKEN_LIFETIMES.access * 1000, path: '/',
 			});
 
 			if (SESSION_COOKIE_NAME !== CORE_COOKIE_NAME) {
 				res.cookie(CORE_COOKIE_NAME, finalToken, {
 					httpOnly: true, secure: COOKIE_SECURE, domain: COOKIE_DOMAIN,
-					sameSite: COOKIE_SAME_SITE, maxAge: 7 * 24 * 60 * 60 * 1000, path: '/',
+					sameSite: COOKIE_SAME_SITE, maxAge: TOKEN_LIFETIMES.access * 1000, path: '/',
 				});
 			}
 
